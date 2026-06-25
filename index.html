@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>俄罗斯方块 - 升级版</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+        }
+        body {
+            background: #1a1a2e;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            font-family: Arial, sans-serif;
+        }
+        .game-wrapper {
+            background: #16213e;
+            padding: 30px 40px;
+            border-radius: 16px;
+            box-shadow: 0 0 30px rgba(0,0,0,0.6);
+            display: flex;
+            gap: 40px;
+            align-items: flex-start;
+        }
+        #game-board {
+            display: grid;
+            grid-template-columns: repeat(10, 30px);
+            grid-template-rows: repeat(20, 30px);
+            gap: 2px;
+            background: #0f3460;
+            padding: 4px;
+            border-radius: 8px;
+            position: relative;
+        }
+        .cell {
+            width: 30px;
+            height: 30px;
+            background-color: #1a1a2e;
+            border-radius: 2px;
+            transition: background-color 0.05s;
+        }
+        .filled {
+            box-shadow: inset 0 0 6px rgba(255,255,255,0.2);
+        }
+        .filled-I { background-color: #00d2ff; }
+        .filled-O { background-color: #f9ca24; }
+        .filled-T { background-color: #9b59b6; }
+        .filled-S { background-color: #2ecc71; }
+        .filled-Z { background-color: #e74c3c; }
+        .filled-L { background-color: #f39c12; }
+        .filled-J { background-color: #3498db; }
+
+        /* 幽灵方块：半透明 + 白色边框 */
+        .ghost {
+            background-color: rgba(255, 255, 255, 0.08) !important;
+            border: 1px dashed rgba(255, 255, 255, 0.25) !important;
+            box-shadow: none !important;
+        }
+
+        .side-panel {
+            color: #eee;
+            min-width: 120px;
+        }
+        .side-panel h2 {
+            font-size: 18px;
+            margin: 0 0 12px 0;
+            color: #aaa;
+            font-weight: normal;
+            letter-spacing: 2px;
+        }
+        .side-panel .score-box {
+            background: #0f3460;
+            padding: 10px 18px;
+            border-radius: 8px;
+            font-size: 28px;
+            font-weight: bold;
+            color: #fff;
+            text-align: center;
+            margin-bottom: 24px;
+        }
+        .side-panel .next-box {
+            background: #0f3460;
+            padding: 12px;
+            border-radius: 8px;
+            display: inline-block;
+        }
+        #next-board {
+            display: grid;
+            grid-template-columns: repeat(4, 25px);
+            grid-template-rows: repeat(4, 25px);
+            gap: 2px;
+        }
+        #next-board .cell {
+            width: 25px;
+            height: 25px;
+            background-color: #1a1a2e;
+            border-radius: 2px;
+        }
+        .controls {
+            margin-top: 20px;
+            font-size: 13px;
+            color: #888;
+            line-height: 1.8;
+        }
+        .controls kbd {
+            background: #0f3460;
+            padding: 2px 10px;
+            border-radius: 4px;
+            color: #ddd;
+            font-size: 12px;
+        }
+        #restart-btn {
+            margin-top: 16px;
+            background: #e94560;
+            border: none;
+            color: #fff;
+            padding: 8px 24px;
+            border-radius: 6px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        #restart-btn:hover {
+            background: #c0392b;
+        }
+        .game-over-msg {
+            color: #e94560;
+            font-size: 20px;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13px;
+            color: #888;
+            margin-top: 4px;
+        }
+    </style>
+</head>
+<body>
+<div class="game-wrapper">
+    <div id="game-board"></div>
+    <div class="side-panel">
+        <h2>得分</h2>
+        <div class="score-box" id="score">0</div>
+        <h2>下一个</h2>
+        <div class="next-box">
+            <div id="next-board"></div>
+        </div>
+        <div class="controls">
+            <kbd>←</kbd> <kbd>→</kbd> 移动<br>
+            <kbd>↑</kbd> 旋转<br>
+            <kbd>↓</kbd> 加速下落<br>
+            <kbd>空格</kbd> 硬降
+        </div>
+        <div class="info-row">
+            <span>下落速度</span>
+            <span id="speed-display">500ms</span>
+        </div>
+        <button id="restart-btn">重新开始</button>
+        <div id="game-over-msg" class="game-over-msg"></div>
+    </div>
+</div>
+
+<script>
+    // ---------- 俄罗斯方块完整逻辑（升级版） ----------
+
+    // 常量
+    const ROWS = 20;
+    const COLS = 10;
+    const EMPTY = 'empty';
+    const BASE_INTERVAL = 500; // 基础下落间隔（毫秒）
+
+    // DOM 元素
+    const boardEl = document.getElementById('game-board');
+    const nextBoardEl = document.getElementById('next-board');
+    const scoreEl = document.getElementById('score');
+    const gameOverMsg = document.getElementById('game-over-msg');
+    const speedDisplay = document.getElementById('speed-display');
+
+    // ---------- 方块形状定义 ----------
+    const SHAPES = {
+        I: { shape: [[1,1,1,1]], color: 'I' },
+        O: { shape: [[1,1],[1,1]], color: 'O' },
+        T: { shape: [[0,1,0],[1,1,1]], color: 'T' },
+        S: { shape: [[0,1,1],[1,1,0]], color: 'S' },
+        Z: { shape: [[1,1,0],[0,1,1]], color: 'Z' },
+        L: { shape: [[1,0,0],[1,1,1]], color: 'L' },
+        J: { shape: [[0,0,1],[1,1,1]], color: 'J' }
+    };
+    const SHAPE_NAMES = ['I','O','T','S','Z','L','J'];
+
+    // ---------- 状态 ----------
+    let grid = [];
+    let currentPiece = null;
+    let nextPiece = null;
+    let score = 0;
+    let gameOver = false;
+    let dropInterval = null;
+    let gameRunning = false;
+    let ghostRow = 0; // 幽灵方块所在行
+
+    // ---------- 初始化网格 ----------
+    function initGrid() {
+        grid = [];
+        for (let r = 0; r < ROWS; r++) {
+            grid[r] = [];
+            for (let c = 0; c < COLS; c++) {
+                grid[r][c] = EMPTY;
+            }
+        }
+    }
+
+    // ---------- 计算幽灵方块行 ----------
+    function calculateGhostRow() {
+        if (!currentPiece) return 0;
+        const { shape, color, r, c } = currentPiece;
+        let row = r;
+        while (isValid(shape, color, row + 1, c)) {
+            row++;
+        }
+        return row;
+    }
+
+    // ---------- 渲染网格（含幽灵方块） ----------
+    function render() {
+        // 先计算幽灵行
+        ghostRow = calculateGhostRow();
+
+        boardEl.innerHTML = '';
+        for (let r = 0; r < ROWS; r++) {
+            for (let c = 0; c < COLS; c++) {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+
+                // 1. 检查是否是幽灵方块
+                let isGhost = false;
+                if (currentPiece && r >= ghostRow && r < ghostRow + currentPiece.shape.length) {
+                    const shape = currentPiece.shape;
+                    const rowInPiece = r - ghostRow;
+                    const colInPiece = c - currentPiece.c;
+                    if (rowInPiece >= 0 && rowInPiece < shape.length &&
+                        colInPiece >= 0 && colInPiece < shape[0].length &&
+                        shape[rowInPiece][colInPiece]) {
+                        isGhost = true;
+                    }
+                }
+
+                // 2. 检查是否是当前方块（实际位置）
+                let isFilled = false;
+                let colorClass = '';
+                if (currentPiece) {
+                    const { shape, color, r: cr, c: cc } = currentPiece;
+                    const rowInPiece = r - cr;
+                    const colInPiece = c - cc;
+                    if (rowInPiece >= 0 && rowInPiece < shape.length &&
+                        colInPiece >= 0 && colInPiece < shape[0].length &&
+                        shape[rowInPiece][colInPiece]) {
+                        isFilled = true;
+                        colorClass = 'filled-' + color;
+                    }
+                }
+
+                // 3. 检查网格中已有的方块
+                const gridVal = grid[r][c];
+
+                if (isFilled) {
+                    // 实际方块：正常颜色
+                    cell.classList.add('filled', colorClass);
+                } else if (isGhost && !isFilled) {
+                    // 幽灵方块：半透明样式
+                    cell.classList.add('ghost');
+                } else if (gridVal !== EMPTY) {
+                    // 已固定的方块
+                    cell.classList.add('filled', 'filled-' + gridVal);
+                }
+                boardEl.appendChild(cell);
+            }
+        }
+
+        // 渲染下一个方块
+        nextBoardEl.innerHTML = '';
+        if (nextPiece) {
+            const shape = SHAPES[nextPiece].shape;
+            for (let r = 0; r < 4; r++) {
+                for (let c = 0; c < 4; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    if (r < shape.length && c < shape[0].length && shape[r][c]) {
+                        cell.classList.add('filled', 'filled-' + nextPiece);
+                    }
+                    nextBoardEl.appendChild(cell);
+                }
+            }
+        }
+    }
+
+    // ---------- 碰撞检测 ----------
+    function isValid(shape, color, r, c) {
+        for (let row = 0; row < shape.length; row++) {
+            for (let col = 0; col < shape[0].length; col++) {
+                if (shape[row][col]) {
+                    const newR = r + row;
+                    const newC = c + col;
+                    if (newR >= ROWS || newC < 0 || newC >= COLS || newR < 0) return false;
+                    if (newR >= 0 && grid[newR][newC] !== EMPTY) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // ---------- 固定当前方块 ----------
+    function lockPiece() {
+        if (!currentPiece) return;
+        const { shape, color, r, c } = currentPiece;
+        for (let row = 0; row < shape.length; row++) {
+            for (let col = 0; col < shape[0].length; col++) {
+                if (shape[row][col]) {
+                    const newR = r + row;
+                    const newC = c + col;
+                    if (newR >= 0 && newR < ROWS && newC >= 0 && newC < COLS) {
+                        grid[newR][newC] = color;
+                    }
+                }
+            }
+        }
+        clearRows();
+        spawnPiece();
+    }
+
+    // ---------- 消行 ----------
+    function clearRows() {
+        let cleared = 0;
+        for (let r = ROWS - 1; r >= 0; ) {
+            let full = true;
+            for (let c = 0; c < COLS; c++) {
+                if (grid[r][c] === EMPTY) { full = false; break; }
+            }
+            if (full) {
+                for (let r2 = r; r2 > 0; r2--) {
+                    grid[r2] = [...grid[r2-1]];
+                }
+                grid[0] = new Array(COLS).fill(EMPTY);
+                cleared++;
+            } else {
+                r--;
+            }
+        }
+        if (cleared > 0) {
+            const points = [0, 100, 300, 500, 800];
+            score += points[Math.min(cleared,4)];
+            updateScore();
+        }
+    }
+
+    // ---------- 生成新方块 ----------
+    function spawnPiece() {
+        if (!nextPiece) {
+            nextPiece = SHAPE_NAMES[Math.floor(Math.random() * SHAPE_NAMES.length)];
+        }
+        const name = nextPiece;
+        const shapeData = SHAPES[name];
+        const shape = shapeData.shape;
+        const color = shapeData.color;
+
+        nextPiece = SHAPE_NAMES[Math.floor(Math.random() * SHAPE_NAMES.length)];
+
+        const startR = 0;
+        const startC = Math.floor((COLS - shape[0].length) / 2);
+        if (!isValid(shape, color, startR, startC)) {
+            gameOver = true;
+            gameRunning = false;
+            clearInterval(dropInterval);
+            gameOverMsg.textContent = '💀 游戏结束';
+            render();
+            return false;
+        }
+        currentPiece = { shape, color, r: startR, c: startC };
+        render();
+        return true;
+    }
+
+    // ---------- 移动 ----------
+    function movePiece(dr, dc) {
+        if (!currentPiece || gameOver || !gameRunning) return false;
+        const { shape, color, r, c } = currentPiece;
+        if (isValid(shape, color, r + dr, c + dc)) {
+            currentPiece.r += dr;
+            currentPiece.c += dc;
+            render();
+            return true;
+        }
+        if (dr === 1) {
+            lockPiece();
+            render();
+        }
+        return false;
+    }
+
+    // ---------- 旋转 ----------
+    function rotatePiece() {
+        if (!currentPiece || gameOver || !gameRunning) return;
+        const { shape, color, r, c } = currentPiece;
+        const rotated = [];
+        for (let col = 0; col < shape[0].length; col++) {
+            rotated[col] = [];
+            for (let row = shape.length - 1; row >= 0; row--) {
+                rotated[col].push(shape[row][col]);
+            }
+        }
+        if (isValid(rotated, color, r, c)) {
+            currentPiece.shape = rotated;
+            render();
+        }
+    }
+
+    // ---------- 硬降 ----------
+    function hardDrop() {
+        if (!currentPiece || gameOver || !gameRunning) return;
+        while (isValid(currentPiece.shape, currentPiece.color, currentPiece.r + 1, currentPiece.c)) {
+            currentPiece.r++;
+        }
+        lockPiece();
+        render();
+    }
+
+    // ---------- 更新分数 ----------
+    function updateScore() {
+        scoreEl.textContent = score;
+        // 根据分数加快速度（最高 100ms）
+        const newInterval = Math.max(100, BASE_INTERVAL - Math.floor(score / 1000) * 50);
+        speedDisplay.textContent = newInterval + 'ms';
+        // 重置计时器
+        if (dropInterval) {
+            clearInterval(dropInterval);
+            dropInterval = setInterval(() => {
+                if (gameRunning && !gameOver && currentPiece) {
+                    movePiece(1, 0);
+                }
+            }, newInterval);
+        }
+    }
+
+    // ---------- 开始游戏 ----------
+    function startGame() {
+        if (dropInterval) clearInterval(dropInterval);
+        initGrid();
+        score = 0;
+        gameOver = false;
+        gameRunning = true;
+        gameOverMsg.textContent = '';
+        updateScore();
+        speedDisplay.textContent = BASE_INTERVAL + 'ms';
+
+        nextPiece = SHAPE_NAMES[Math.floor(Math.random() * SHAPE_NAMES.length)];
+        const success = spawnPiece();
+        if (!success) {
+            gameOver = true;
+            gameRunning = false;
+            gameOverMsg.textContent = '💀 游戏结束';
+            render();
+            return;
+        }
+        render();
+
+        dropInterval = setInterval(() => {
+            if (gameRunning && !gameOver && currentPiece) {
+                movePiece(1, 0);
+            }
+        }, BASE_INTERVAL);
+    }
+
+    // ---------- 键盘 ----------
+    document.addEventListener('keydown', (e) => {
+        const key = e.key;
+        if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(key)) {
+            e.preventDefault();
+        }
+        if (!gameRunning || gameOver) return;
+        if (key === 'ArrowLeft') movePiece(0, -1);
+        else if (key === 'ArrowRight') movePiece(0, 1);
+        else if (key === 'ArrowDown') movePiece(1, 0);
+        else if (key === 'ArrowUp') rotatePiece();
+        else if (key === ' ') hardDrop();
+    });
+
+    // ---------- 重新开始 ----------
+    document.getElementById('restart-btn').addEventListener('click', startGame);
+
+    // ---------- 启动 ----------
+    startGame();
+</script>
+</body>
+</html>
